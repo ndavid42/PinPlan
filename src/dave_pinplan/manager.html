@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>PinPlan</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font: 12px "Segoe UI", Arial, sans-serif; margin: 0; color: #222; background: #f4f5f7; }
+  header { display: flex; gap: 6px; padding: 8px; background: #263238; position: sticky; top: 0; z-index: 2; }
+  header button { flex: 1; }
+  button { font: inherit; padding: 5px 8px; border: 1px solid #b0bec5; background: #fff; border-radius: 4px; cursor: pointer; }
+  button:hover { background: #e3f2fd; }
+  button.danger:hover { background: #ffebee; }
+  header button { background: #37474f; color: #fff; border-color: #546e7a; }
+  header button:hover { background: #455a64; }
+  section { background: #fff; margin: 8px; border-radius: 6px; border: 1px solid #dde1e4; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; margin: 0; padding: 8px 10px;
+       border-bottom: 1px solid #eceff1; color: #455a64; display: flex; justify-content: space-between; align-items: center; }
+  .body { padding: 8px 10px; }
+  .muted { color: #78909c; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 2px 3px; border-bottom: 1px solid #f1f3f4; vertical-align: middle; }
+  td input[type=text] { width: 100%; font: inherit; padding: 3px 4px; border: 1px solid transparent; border-radius: 3px; background: transparent; }
+  td input[type=text]:hover, td input[type=text]:focus { border-color: #b0bec5; background: #fff; }
+  select { font: inherit; padding: 2px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+  .x { border: none; background: none; color: #b0bec5; font-size: 14px; padding: 0 4px; }
+  .x:hover { color: #e53935; background: none; }
+  textarea { width: 100%; height: 70px; font: 12px Consolas, monospace; }
+  .row { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+  .net { border-bottom: 1px solid #f1f3f4; padding: 5px 0; }
+  .net:hover { background: #fafbfc; }
+  .net .top { display: flex; gap: 6px; align-items: center; }
+  .net input[type=color] { width: 26px; height: 22px; padding: 0; border: none; background: none; }
+  .net input[type=text] { flex: 1; font: inherit; font-weight: 600; padding: 3px 4px; border: 1px solid transparent; border-radius: 3px; }
+  .net input[type=text]:hover, .net input[type=text]:focus { border-color: #b0bec5; }
+  .members { color: #546e7a; padding: 2px 0 0 32px; word-break: break-word; }
+  .broken { color: #e53935; }
+  label { display: inline-flex; align-items: center; gap: 4px; }
+  .grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; }
+  .warn { background: #fff8e1; border: 1px solid #ffe082; padding: 6px 8px; border-radius: 4px; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <button onclick="sketchup.tool('pins')">Pin Tool</button>
+  <button onclick="sketchup.tool('connect')">Connect Tool</button>
+  <button onclick="sketchup.help()">?</button>
+</header>
+
+<section>
+  <h2><span>Selected part</span></h2>
+  <div class="body" id="part"><span class="muted">Loading...</span></div>
+</section>
+
+<section>
+  <h2><span>Nets / connections</span>
+    <span><button onclick="sketchup.export()">Export CSV</button></span></h2>
+  <div class="body" id="nets"></div>
+</section>
+
+<section>
+  <h2><span>Display</span></h2>
+  <div class="body" id="settings"></div>
+</section>
+
+<script>
+var S = null;
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+function render(state) {
+  S = state;
+  renderPart();
+  renderNets();
+  renderSettings();
+}
+
+function renderPart() {
+  var el = document.getElementById('part');
+  var p = S.part;
+  if (!p) {
+    el.innerHTML = '<span class="muted">Select one part (component or group) to see and edit its pins.</span>';
+    return;
+  }
+  var h = '<div><b>' + esc(p.label) + '</b> <span class="muted">(' + esc(p.defname) + ')</span></div>';
+  if (p.shared > 1) h += '<div class="muted">Pinout shared by all ' + p.shared + ' copies of this component.</div>';
+  if (!p.pins.length) {
+    h += '<p class="muted">No pins yet. Use the Pin Tool: click each pin (Shift+click = quick numbered pin, R = a whole row).</p>';
+  } else {
+    h += '<table>';
+    p.pins.forEach(function (pin) {
+      h += '<tr><td style="width:14px"><span class="dot" style="background:' + S.type_colors[pin.type] + '"></span></td>' +
+        '<td><input type="text" value="' + esc(pin.name) + '" onchange="sketchup.rename_pin(' + pin.id + ', this.value)"></td>' +
+        '<td style="width:78px"><select onchange="sketchup.pin_type(' + pin.id + ', this.value)">' +
+        S.types.map(function (t) { return '<option' + (t === pin.type ? ' selected' : '') + '>' + t + '</option>'; }).join('') +
+        '</select></td>' +
+        '<td class="muted" style="width:70px">' + esc(pin.net) + '</td>' +
+        '<td style="width:20px"><button class="x" title="Delete pin" onclick="sketchup.delete_pin(' + pin.id + ')">&times;</button></td></tr>';
+    });
+    h += '</table>';
+    h += '<div class="row"><b>Paste pin names</b> <span class="muted">(one per line or comma separated)</span></div>' +
+      '<textarea id="names" placeholder="e.g. for an ATmega328P DIP:&#10;PC6, PD0, PD1, PD2, PD3, PD4, VCC, GND, ..."></textarea>' +
+      '<div class="row"><label>Apply in order of <select id="order"><option value="number">pin number</option>' +
+      '<option value="created">creation</option></select></label>' +
+      '<button onclick="sketchup.apply_names(document.getElementById(\'names\').value, document.getElementById(\'order\').value)">Apply names</button>' +
+      '<button class="danger" onclick="sketchup.delete_all_pins()">Delete all pins</button></div>';
+  }
+  el.innerHTML = h;
+}
+
+function renderNets() {
+  var el = document.getElementById('nets');
+  if (!S.nets.length) {
+    el.innerHTML = '<span class="muted">No connections yet. Use the Connect Tool: click a pin, then another pin.</span>';
+    return;
+  }
+  var broken = 0;
+  var h = '';
+  S.nets.forEach(function (n) {
+    broken += n.broken;
+    h += '<div class="net" onmouseenter="sketchup.hover_net(' + n.id + ')" onmouseleave="sketchup.hover_net(\'\')">' +
+      '<div class="top"><input type="color" value="' + esc(n.color) + '" onchange="sketchup.net_color(' + n.id + ', this.value)">' +
+      '<input type="text" value="' + esc(n.name) + '" onchange="sketchup.rename_net(' + n.id + ', this.value)">' +
+      '<span class="muted">' + n.edges + ' line' + (n.edges === 1 ? '' : 's') + '</span>' +
+      '<button class="x" title="Delete net" onclick="sketchup.delete_net(' + n.id + ')">&times;</button></div>' +
+      '<div class="members">' + n.members.map(function (m) {
+        return m.indexOf('(missing part)') === 0 ? '<span class="broken">' + esc(m) + '</span>' : esc(m);
+      }).join(', ') + '</div></div>';
+  });
+  if (broken) {
+    h = '<div class="warn">' + broken + ' pin reference(s) point to deleted parts. ' +
+      '<button onclick="sketchup.cleanup()">Clean up</button></div>' + h;
+  }
+  el.innerHTML = h;
+}
+
+function renderSettings() {
+  var s = S.settings;
+  var el = document.getElementById('settings');
+  var h = '';
+  if (!S.overlay) {
+    h += '<div class="warn">The PinPlan overlay is off, so pins only show while a PinPlan tool is active. ' +
+      '<button onclick="sketchup.overlay(true)">Turn on</button></div>';
+  }
+  h += '<div class="grid">' +
+    '<span>Pins</span><label><input type="checkbox" ' + (s.show_pins ? 'checked' : '') +
+    ' onchange="sketchup.setting(\'show_pins\', this.checked)"> show pin markers</label>' +
+    '<span>Labels</span><select onchange="sketchup.setting(\'labels\', this.value)">' +
+    ['all', 'selected', 'none'].map(function (v) {
+      return '<option value="' + v + '"' + (s.labels === v ? ' selected' : '') + '>' +
+        { all: 'all parts', selected: 'selected parts only', none: 'none (hover only)' }[v] + '</option>';
+    }).join('') + '</select>' +
+    '<span></span><label><input type="checkbox" ' + (s.show_part ? 'checked' : '') +
+    ' onchange="sketchup.setting(\'show_part\', this.checked)"> prefix labels with part name (U1.VCC)</label>' +
+    '<span>Lines</span><label><input type="checkbox" ' + (s.show_lines ? 'checked' : '') +
+    ' onchange="sketchup.setting(\'show_lines\', this.checked)"> show connection lines</label>' +
+    '<span>Label size</span><input type="number" min="6" max="24" value="' + s.label_size +
+    '" style="width:60px" onchange="sketchup.setting(\'label_size\', this.value)">' +
+    '<span>Pin marker</span><input type="number" min="2" max="12" value="' + s.pin_size +
+    '" style="width:60px" onchange="sketchup.setting(\'pin_size\', this.value)">' +
+    '<span>Line width</span><input type="number" min="1" max="8" value="' + s.line_width +
+    '" style="width:60px" onchange="sketchup.setting(\'line_width\', this.value)">' +
+    '<span>Hole pitch</span><span><input type="number" step="0.01" min="0" value="' + s.pitch_mm +
+    '" style="width:70px" onchange="sketchup.setting(\'pitch_mm\', this.value)"> mm in the model ' +
+    '<span class="muted">(row tool guess; 25.4 = 2.54 mm at 10x scale)</span></span>' +
+    '</div>';
+  el.innerHTML = h;
+}
+
+window.onload = function () { sketchup.ready(); };
+</script>
+</body>
+</html>
