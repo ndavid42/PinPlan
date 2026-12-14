@@ -67,3 +67,7 @@ rename the file to `PinPlan.rbz`.
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+---
+
+*Built with the help of Claude (Anthropic)*
